@@ -327,7 +327,10 @@ def ai_prompt(symbol: str, df: pd.DataFrame, md: MarketData) -> str:
         f"Market snapshot:\n{json.dumps(p, ensure_ascii=False)}\n\n"
         "JSON schema:\n"
         "{ \"regime\": \"trend|flat|hold\", \"side\": \"Buy|Sell|None\", \"sl_ticks\": int|null, \"comment\": string }\n"
-        "Если тело последней закрытой свечи меньше 2500 тиков - возвращай hold."
+        "Если флэт и тело последней закрытой свечи меньше 2500 тиков - возвращай hold."
+        "Сигнал на тренд даем только если тренд подтвержден двумя последними закрытыми свечами."
+        "Если флэт и сторона buy и нижняя тень последней закрытой свечи больше 2500 тиков - возвращай hold."
+        "Если флэт и сторона sell и верхняя тень последней закрытой свечи больше 2500 тиков - возвращай hold."
     )
 
 def _extract_json_block(text: str) -> str:
@@ -688,15 +691,27 @@ async def trading_loop():
                     # Done with FLAT special flow; don't run generic switch below
                 else:
                     if regime_changed or side_changed:
-                        await tg_send("🔁 Переключение режима/направления → Закрываю позиции")
-                        try:
-                            await bybit_cancel_all(symbol)
-                        except Exception:
-                            pass
-                        await market_close_all(symbol)
-                        STATE.current_regime = dec_new.regime
-                        STATE.current_side = dec_new.side
-                        await tg_send(pretty_ai_decision(dec_new))
+                        if dec_new.regime == Regime.HOLD:
+                            # ▶ Переход в HOLD: позиции НЕ закрываем
+                            await tg_send("⏸ Переход в HOLD → оставляю открытые позиции, отменяю заявки")
+                            try:
+                                await bybit_cancel_all(symbol)  # снимаем только неисполненные ордера
+                            except Exception:
+                                pass
+                            STATE.current_regime = Regime.HOLD
+                            STATE.current_side = Side.NONE
+                            await tg_send(pretty_ai_decision(dec_new))
+                        else:
+                            # Обычный свитч для TREND/FLAT
+                            await tg_send("🔁 Переключение режима/направления → Закрываю позиции")
+                            try:
+                                await bybit_cancel_all(symbol)
+                            except Exception:
+                                pass
+                            await market_close_all(symbol)
+                            STATE.current_regime = dec_new.regime
+                            STATE.current_side = dec_new.side
+                            await tg_send(pretty_ai_decision(dec_new))
                     last_ai_time = now_monotonic
 
             # Per-tick execution according to current regime
