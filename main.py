@@ -514,7 +514,7 @@ async def do_trend(md: MarketData, dec: AIDecision):
         return
 
     # If position exists → maintain/update SL (trailing per ticks)
-    sl_ticks = dec.sl_ticks if dec.sl_ticks is not None else SL_TICKS
+    sl_ticks = dec.sl_ticks if dec.sl_ticks is not None else SL_TICKS*2
     fresh = read_market(symbol, 1)
     if fresh.position.size > 0:
         if fresh.position.side == Side.BUY:
